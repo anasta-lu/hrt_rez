@@ -47,7 +47,7 @@ const PUBLIC_HOLIDAYS_BY_STATE: Record<AustralianState, string[]> = {
 };
 
 export function isAuBusinessDay(date: Date, state: AustralianState): boolean {
-  const day = date.getDay();
+  const day = date.getUTCDay();
   if (day === 0 || day === 6) return false;
   const isoDate = date.toISOString().slice(0, 10);
   const holidays = PUBLIC_HOLIDAYS_BY_STATE[state] || [];
@@ -59,15 +59,28 @@ export function addAuBusinessDays(
   businessDaysToAdd: number,
   state: AustralianState
 ): string {
-  const base = new Date(startDateIso);
-  if (Number.isNaN(base.getTime())) return startDateIso.slice(0, 10);
-  const current = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 12, 0, 0);
+  const datePart = (startDateIso || '').slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
+  if (!match) return datePart || '2026-11-30';
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const current = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  if (Number.isNaN(current.getTime())) return datePart;
+
+  const targetDays = Number.isFinite(businessDaysToAdd)
+    ? Math.max(0, Math.min(365, Math.floor(businessDaysToAdd)))
+    : 0;
+
   let added = 0;
-  while (added < businessDaysToAdd) {
-    current.setDate(current.getDate() + 1);
+  let guard = 0;
+  while (added < targetDays && guard < 1000) {
+    current.setUTCDate(current.getUTCDate() + 1);
     if (isAuBusinessDay(current, state)) {
       added += 1;
     }
+    guard += 1;
   }
   return current.toISOString().slice(0, 10);
 }
@@ -84,11 +97,11 @@ export interface StatutoryDeadlineItem {
 }
 
 export function calculateStatutoryDeadlines(engagement: Engagement): StatutoryDeadlineItem[] {
-  const apptDate = engagement.appointmentDateTime.slice(0, 10);
+  const apptDate = (engagement.appointmentDateTime || '2026-11-30').slice(0, 10);
   const state = engagement.state;
-  const apptMonth = new Date(engagement.appointmentDateTime).getMonth(); // 11 = December
+  const monthNum = Number(apptDate.slice(5, 7)); // 12 = December, 3 = March
   // Under s439A(5)(a), if VA starts in December or <25 business days before Good Friday, convening period is 25 business days
-  const isExtendedConvening = apptMonth === 11 || apptMonth === 2;
+  const isExtendedConvening = monthNum === 12 || monthNum === 3;
   const conveningBusDays = isExtendedConvening ? 25 : 20;
 
   if (engagement.appointmentType === 'VA' || engagement.appointmentType === 'DOCA') {
